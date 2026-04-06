@@ -1,5 +1,5 @@
 import ColumnToggler from './components/ColumnToggler.vue'
-import { registerMixin } from './components/ColumnToggler'
+import { registerMixin, generateCacheKey, encode, toList, decode } from './components/ColumnToggler'
 import { createVNode, render } from 'vue'
 
 try {
@@ -30,6 +30,28 @@ Nova.booting(app => {
         mounted() {
 
             if (this._.type?.__file?.endsWith('ResourceTableToolbar.vue')) {
+
+                const currentResourceName = this.isLensView ? this.lens : this.resourceName
+                const cacheKey = generateCacheKey(currentResourceName)
+
+                const observer = new MutationObserver(() => {
+                    const input = document.querySelector('input[name="columnToggler"]')
+                    if (!input) return
+
+                    const raw = localStorage.getItem(cacheKey)
+                    if (raw) {
+                        const state = decode(raw)
+                        const encoded = Array.isArray(state) ? encode(toList(state)) : String(state)
+                        input.value = encoded
+                        input.dispatchEvent(new Event('input', { bubbles: true }))
+                    }
+
+                    observer.disconnect()
+                })
+
+                observer.observe(document.body, { childList: true, subtree: true })
+
+                this.$once?.('hook:beforeUnmount', () => observer.disconnect())
 
                 const container = document.createElement('div')
                 container.classList.add('column-toggler')
