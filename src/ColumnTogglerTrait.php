@@ -68,6 +68,65 @@ trait ColumnTogglerTrait
         )->values();
     }
 
+    /**
+     * Returns the visible columns in the order the user has set, each item contains
+     * 'attribute', 'label', and 'visible' => true.
+     */
+    public function visibleColumns(NovaRequest $request): \Illuminate\Support\Collection
+    {
+        return $this->getColumnState($request)->filter(fn (array $column) => $column['visible']);
+    }
+
+    /**
+     * Returns columns that are currently hidden.
+     * Each item contains 'attribute', 'label', and 'visible' => false.
+     */
+    public function hiddenColumns(NovaRequest $request): \Illuminate\Support\Collection
+    {
+        return $this->getColumnState($request)->reject(fn (array $column) => $column['visible']);
+    }
+
+    /**
+     * Returns all columns (visible and hidden) with their current state.
+     * Visible columns come first, in the order the user has set.
+     * Each item: ['attribute' => string, 'label' => string, 'visible' => bool]
+     */
+    public function getColumnState(NovaRequest $request): \Illuminate\Support\Collection
+    {
+        $allFields = parent::indexFields($request);
+        $value = $request->input('columnToggler');
+
+        $allColumns = $allFields->map(fn (Field $field) => [
+            'attribute' => $this->generateAttributeName($field),
+            'label' => $field->name,
+            'visible' => data_get($field->meta(), 'columnToggleVisible', true),
+        ]);
+
+        if ($value === null || $value === 'true') {
+            return $allColumns->filter(fn (array $col) => $col['visible'])->values()
+                ->merge($allColumns->reject(fn (array $col) => $col['visible'])->values());
+        }
+
+        if ($value === 'false') {
+            return $allColumns->map(fn (array $col) => array_merge($col, ['visible' => false]))->values();
+        }
+
+        $selected = collect(json_decode(base64_decode($value)));
+
+        $visible = $allColumns
+            ->filter(fn (array $col) => $selected->contains($col['attribute']))
+            ->sortBy(fn (array $col) => $selected->search($col['attribute']))
+            ->map(fn (array $col) => array_merge($col, ['visible' => true]))
+            ->values();
+
+        $hidden = $allColumns
+            ->reject(fn (array $col) => $selected->contains($col['attribute']))
+            ->map(fn (array $col) => array_merge($col, ['visible' => false]))
+            ->values();
+
+        return $visible->merge($hidden);
+    }
+
     private function generateAttributeName(Field $field): string
     {
         return md5(sprintf('%s-%s', $field->name, $field->attribute));
